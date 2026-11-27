@@ -24,4 +24,5 @@
 
 ## 便携版
 
-Windows 便携 ZIP 包含 tiez-app.exe、data/ 和 README.txt。说明写明本次实际安装、手动升级和卸载步骤。便携版在分叉 Release 下载新版，退出应用后替换程序文件，保留原有 data/。
+Windows 便携版不会运行安装器自动更新。用户需要从分叉的 GitHub Releases 下载新的
+便携包并替换程序文件，原有 `data` 目录会继续保留。
