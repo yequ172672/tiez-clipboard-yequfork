@@ -19,7 +19,11 @@ export const useSearchFetchTrigger = ({
   fetchHistoryRef.current = fetchHistory;
 
   useEffect(() => {
-    if (!isComposing) {
+    // IMEs keep pinyin in the field before committing a character. Search
+    // those Latin initials too so the user can find a tag without selecting
+    // an IME candidate. Other composition stays deferred until it commits.
+    const composingInitials = /^[a-z]{2,}$/i.test(debouncedSearch.trim());
+    if (!isComposing || composingInitials) {
       fetchHistoryRef.current(true);
     }
   }, [debouncedSearch, typeFilter, sortMode, isComposing]);

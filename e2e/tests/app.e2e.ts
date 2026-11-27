@@ -359,6 +359,24 @@ test('字母触发搜索，右键显示直接编辑入口且不会粘贴', async
   expect(await callsTo(browser, 'copy_to_clipboard')).toEqual([]);
 });
 
+test('输入法仍在组合拼音首字母时就查找历史', async ({ app, screen, browser }) => {
+  await app.open('/');
+  await expect(screen.getByRole('textbox', '搜索复制过的内容')).toBeVisible();
+  await resetCalls(browser);
+  await browser.evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>('input.search-input')!;
+    input.focus();
+    input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'mb');
+    input.dispatchEvent(new InputEvent('input', {
+      bubbles: true, data: 'mb', inputType: 'insertCompositionText', isComposing: true,
+    }));
+  });
+  await expect.poll(async () => (await callsTo(browser, 'search_clipboard_history')).some(
+    (call) => call.args?.searchTerm === 'mb',
+  )).toBe(true);
+});
+
 test('设置：切换分组替换内容，修改选项会保存', async ({ app, screen, browser }) => {
   await app.open('/');
   await screen.getByRole('button', '设置').tap();
