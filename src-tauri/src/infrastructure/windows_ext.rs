@@ -1,11 +1,12 @@
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::System::Threading::AttachThreadInput;
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
+    SendInput, SetFocus, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
     VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+    BringWindowToTop, GetForegroundWindow, GetGUIThreadInfo, GetWindowRect, GetWindowThreadProcessId,
+    IsChild, IsIconic, GUITHREADINFO,
     IsWindowVisible, MessageBoxW, SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST,
     HWND_TOPMOST, MB_ICONERROR, MB_OK, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
     SW_RESTORE, SW_SHOWNA,
@@ -13,6 +14,94 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 /// 安全封装的窗口辅助工具
 pub struct WindowExt;
+
+#[derive(Clone, Copy)]
+pub(crate) struct FocusTarget {
+    window: usize,
+    control: usize,
+    process: u32,
+}
+
+impl FocusTarget {
+    pub(crate) fn capture() -> Option<Self> {
+        unsafe {
+            let window = GetForegroundWindow();
+            let mut process = 0;
+            let thread = GetWindowThreadProcessId(window, Some(&mut process));
+            if thread == 0 || process == std::process::id()
+                || crate::infrastructure::windows_api::window_tracker::is_system_focus_window(window)
+            {
+                return None;
+            }
+            let control = Self::focused_control(thread)
+                .filter(|control| IsChild(window, *control).as_bool())
+                .map_or(0, |control| control.0 as usize);
+            Some(Self { window: window.0 as usize, control, process })
+        }
+    }
+
+    fn focused_control(thread: u32) -> Option<HWND> {
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe { GetGUIThreadInfo(thread, &mut info).ok().map(|_| info.hwndFocus) }
+    }
+
+    fn hwnd(self) -> HWND {
+        HWND(self.window as _)
+    }
+
+    pub(crate) fn restore(self) {
+        unsafe {
+            let window = self.hwnd();
+            let mut process = 0;
+            if GetWindowThreadProcessId(window, Some(&mut process)) == 0 || process != self.process {
+                return;
+            }
+            WindowExt::force_focus_window(window);
+            let control = HWND(self.control as _);
+            if GetForegroundWindow() != window || !IsChild(window, control).as_bool() {
+                return;
+            }
+
+            // Win32 normally restores the previous child itself. Only reassign
+            // focus if the same control is still in the original window.
+            let thread = GetWindowThreadProcessId(control, None);
+            if thread == 0 || Self::focused_control(thread) == Some(control) {
+                return;
+            }
+            let caller = GetCurrentThreadId();
+            let attached = caller != thread && AttachThreadInput(caller, thread, true).as_bool();
+            if (caller == thread || attached) && GetForegroundWindow() == window {
+                let _ = SetFocus(Some(control));
+            }
+            if attached {
+                let _ = AttachThreadInput(caller, thread, false);
+            }
+        }
+    }
+
+    pub(crate) fn has_focus(self) -> bool {
+        unsafe {
+            let window = self.hwnd();
+            if GetForegroundWindow() != window {
+                return false;
+            }
+            let mut process = 0;
+            let thread = GetWindowThreadProcessId(window, Some(&mut process));
+            if thread == 0 || process != self.process {
+                return false;
+            }
+            let control = HWND(self.control as _);
+            if !IsChild(window, control).as_bool() {
+                return true;
+            }
+            let control_thread = GetWindowThreadProcessId(control, None);
+            control_thread != 0 && Self::focused_control(control_thread) == Some(control)
+        }
+    }
+}
 
 impl WindowExt {
     /// 获取当前前台窗口句柄

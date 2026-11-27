@@ -928,18 +928,23 @@ const App = () => {
     // Each opening starts unfiltered: a type filter is for digging out one
     // item, not a mode to keep (#142). A pinned window never reopens, so its
     // filter stays.
-    const onClipboardShown = () => {
+    const unlistenClipboardShown = listen<{ focusSearch?: boolean } | null>("clipboard-shown", ({ payload }) => {
       onShown();
       setTypeFilter(null);
-    };
-    const unlistenClipboardShown = listen("clipboard-shown", onClipboardShown);
+      if (payload?.focusSearch) {
+        const input = searchInputRef.current;
+        if (input && !input.closest('[aria-hidden="true"]')) {
+          input.focus({ preventScroll: true });
+        }
+      }
+    });
     const unlistenShow = getCurrentWindow().listen("tauri://show", onShown);
     return () => {
       unlistenForceHide.then((off) => off());
       unlistenClipboardShown.then((off) => off());
       unlistenShow.then((off) => off()).catch(() => {});
     };
-  }, [setTypeFilter]);
+  }, [searchInputRef, setTypeFilter]);
 
   useRevealReset(setRevealedIds);
 

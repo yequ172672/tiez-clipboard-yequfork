@@ -1,7 +1,7 @@
 use crate::app_state::SettingsState;
 use crate::global_state::*;
 #[cfg(target_os = "windows")]
-use crate::infrastructure::windows_ext::WindowExt;
+use crate::infrastructure::windows_ext::{FocusTarget, WindowExt};
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow};
 
@@ -585,9 +585,34 @@ fn maybe_position_window_follow_mouse(app: &AppHandle, window: &WebviewWindow) {
 
 pub fn toggle_window(app: &AppHandle) {
     #[cfg(target_os = "windows")]
-    toggle_window_windows(app);
+    toggle_window_windows(app, false, None);
     #[cfg(target_os = "macos")]
     toggle_window_macos(app);
+}
+
+pub fn toggle_window_from_keyboard(app: &AppHandle) {
+    #[cfg(target_os = "windows")]
+    toggle_window_windows(app, true, FocusTarget::capture());
+    #[cfg(not(target_os = "windows"))]
+    toggle_window(app);
+}
+
+#[cfg(target_os = "windows")]
+static KEYBOARD_PASTE_TARGET: std::sync::Mutex<Option<FocusTarget>> = std::sync::Mutex::new(None);
+
+#[cfg(target_os = "windows")]
+pub(crate) fn take_keyboard_paste_target() -> Option<FocusTarget> {
+    KEYBOARD_PASTE_TARGET.lock().unwrap().take()
+}
+
+#[cfg(target_os = "windows")]
+fn show_keyboard_window(app: &AppHandle, window: &WebviewWindow, origin: Option<FocusTarget>) {
+    *KEYBOARD_PASTE_TARGET.lock().unwrap() = origin;
+    let _ = window.set_focusable(true);
+    let _ = window.show();
+    let _ = window.set_focus();
+    let _ = window.as_ref().set_focus();
+    let _ = app.emit("clipboard-shown", serde_json::json!({"focusSearch": true}));
 }
 
 /// Whether the clipboard window is currently on screen.
@@ -603,6 +628,7 @@ pub fn is_main_window_shown(app: &AppHandle) -> bool {
 
 /// Light mode destroyed the UI: rebuild it and show it once it has rendered.
 /// Skipped if another summon already showed the window in the meantime.
+#[cfg(target_os = "macos")]
 fn rebuild_then_toggle(app: &AppHandle) {
     crate::app::light_mode::rebuild_then(app, |app| {
         if !is_main_window_shown(app) {
@@ -612,9 +638,13 @@ fn rebuild_then_toggle(app: &AppHandle) {
 }
 
 #[cfg(target_os = "windows")]
-fn toggle_window_windows(app: &AppHandle) {
+fn toggle_window_windows(app: &AppHandle, keyboard: bool, origin: Option<FocusTarget>) {
     if crate::app::light_mode::needs_rebuild(app) {
-        rebuild_then_toggle(app);
+        crate::app::light_mode::rebuild_then(app, move |app| {
+            if !is_main_window_shown(app) {
+                toggle_window_windows(app, keyboard, origin);
+            }
+        });
         return;
     }
 
@@ -626,13 +656,27 @@ fn toggle_window_windows(app: &AppHandle) {
         let is_hidden_by_edge = IS_HIDDEN.load(Ordering::Relaxed);
 
         if is_visible && !is_hidden_by_edge {
-            #[cfg(target_os = "windows")]
+            if keyboard && origin.is_some() {
+                WindowExt::release_modifier_keys();
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64;
+                LAST_SHOW_TIMESTAMP.store(now, Ordering::Relaxed);
+                show_keyboard_window(app, &window, origin);
+                return;
+            }
+            let keyboard_target = take_keyboard_paste_target();
             WindowExt::release_modifier_keys();
             let _ = window.set_focusable(false);
             let _ = window.hide();
             notify_main_window_hidden(app);
 
-            let _ = restore_previous_app_focus(app.clone());
+            if let Some(target) = keyboard_target {
+                target.restore();
+            } else {
+                let _ = restore_previous_app_focus(app.clone());
+            }
 
             IS_HIDDEN.store(false, Ordering::Relaxed);
             NAVIGATION_ENABLED.store(false, Ordering::SeqCst);
@@ -830,8 +874,12 @@ fn toggle_window_windows(app: &AppHandle) {
 
         let pinned = WINDOW_PINNED.load(Ordering::Relaxed);
         let _ = window.set_always_on_top(pinned);
-        let _ = window.set_focusable(false);
         let _ = app.emit("window-pinned-changed", pinned);
+        if keyboard {
+            show_keyboard_window(app, &window, origin);
+            return;
+        }
+        let _ = window.set_focusable(false);
 
         #[cfg(target_os = "windows")]
         {
@@ -1033,10 +1081,14 @@ pub fn activate_app_focus(app_handle: AppHandle) -> Result<(), String> {
 /// sensitive entries again, so the next opening never starts with a secret
 /// on screen.
 pub fn notify_main_window_hidden(app: &AppHandle) {
+    #[cfg(target_os = "windows")]
+    let _ = take_keyboard_paste_target();
     let _ = app.emit("clipboard-hidden", ());
 }
 
 fn hide_window(app_handle: AppHandle, restore_focus: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let keyboard_target = take_keyboard_paste_target();
     if let Some(window) = app_handle.get_webview_window("main") {
         let _ = app_handle.emit("force-hide-compact-preview", ());
         if let Some(compact_preview) = app_handle.get_webview_window("compact-preview") {
@@ -1064,6 +1116,11 @@ fn hide_window(app_handle: AppHandle, restore_focus: bool) -> Result<(), String>
         crate::global_state::SEARCH_TOP_HIT_ACTIVE.store(false, Ordering::SeqCst);
         crate::app::light_mode::on_window_hidden();
         if restore_focus {
+            #[cfg(target_os = "windows")]
+            if let Some(target) = keyboard_target {
+                target.restore();
+                return Ok(());
+            }
             let _ = restore_previous_app_focus(app_handle.clone());
         }
     }

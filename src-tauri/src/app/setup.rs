@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::{App, AppHandle, Emitter, Manager};
 
-use crate::app::window_manager::{maybe_open_devtools, toggle_window};
+use crate::app::window_manager::maybe_open_devtools;
 #[cfg(target_os = "windows")]
 use crate::app::hooks::{keyboard_proc, mouse_proc};
 #[cfg(target_os = "windows")]
@@ -2138,7 +2138,7 @@ pub fn handle_global_shortcut(
             val.replace("Win", "Super").parse::<Shortcut>()
         } {
             if shortcut == &main_s {
-                toggle_window(app);
+                crate::app::window_manager::toggle_window_from_keyboard(app);
                 return;
             }
         }

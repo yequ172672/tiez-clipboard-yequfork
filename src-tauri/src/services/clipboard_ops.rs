@@ -497,9 +497,11 @@ async fn copy_to_clipboard_inner(
     content = with_current_entry_file(&app_handle, &content_type, content);
 
     // 1. Handle Window Visibility and Focus
-    if paste {
-        handle_window_focus_for_paste(&app_handle).await?;
-    }
+    let focus = if paste {
+        handle_window_focus_for_paste(&app_handle).await?
+    } else {
+        PasteFocus::default()
+    };
 
     // 2. Copy to system clipboard
     prepare_clipboard_payload(
@@ -531,6 +533,7 @@ async fn copy_to_clipboard_inner(
             Some(&content),
             &content_type,
             move_to_top,
+            focus,
         )
         .await?;
     }
@@ -552,12 +555,13 @@ pub async fn paste_text_directly(app_handle: tauri::AppHandle, content: String) 
     let _paste_guard = PASTE_LOCK.lock().await;
 
     require_paste_permission(&app_handle)?;
-    handle_window_focus_for_paste(&app_handle).await?;
+    let focus = handle_window_focus_for_paste(&app_handle).await?;
     let paste_method = app_handle
         .try_state::<DbState>()
         .and_then(|db| db.settings_repo.get("app.paste_method").ok().flatten())
         .unwrap_or_else(|| "auto".to_string());
     let paste_method = resolve_paste_method_for_target(&paste_method);
+    focus.ensure_target_has_focus()?;
     send_paste_keystroke(&paste_method, Some(&content), Some("text"));
     hide_window_after_paste(&app_handle).await;
 
@@ -652,7 +656,7 @@ pub async fn paste_content_transiently(
         &current_type,
         html_content.as_deref(),
     );
-    handle_window_focus_for_paste(&app_handle).await?;
+    let focus = handle_window_focus_for_paste(&app_handle).await?;
 
     prepare_clipboard_payload(
         &content,
@@ -675,6 +679,7 @@ pub async fn paste_content_transiently(
         Some(&content),
         &current_type,
         None,
+        focus,
     )
     .await;
 
@@ -743,7 +748,27 @@ pub async fn paste_history_item_by_index(
     .await
 }
 
-async fn handle_window_focus_for_paste(app_handle: &tauri::AppHandle) -> AppResult<()> {
+#[derive(Default)]
+struct PasteFocus {
+    #[cfg(target_os = "windows")]
+    target: Option<crate::infrastructure::windows_ext::FocusTarget>,
+}
+
+impl PasteFocus {
+    fn ensure_target_has_focus(&self) -> AppResult<()> {
+        #[cfg(target_os = "windows")]
+        if self.target.is_some_and(|target| !target.has_focus()) {
+            return Err(AppError::Internal("Original input no longer has focus".to_string()));
+        }
+        Ok(())
+    }
+}
+
+async fn handle_window_focus_for_paste(app_handle: &tauri::AppHandle) -> AppResult<PasteFocus> {
+    let focus = PasteFocus {
+        #[cfg(target_os = "windows")]
+        target: crate::app::window_manager::take_keyboard_paste_target(),
+    };
     let window_pinned = crate::WINDOW_PINNED.load(Ordering::Relaxed);
     let mut window_was_visible = false;
 
@@ -772,9 +797,13 @@ async fn handle_window_focus_for_paste(app_handle: &tauri::AppHandle) -> AppResu
             use crate::global_state::LAST_ACTIVE_HWND;
             use crate::infrastructure::windows_ext::WindowExt;
 
-            let last_hwnd_val = LAST_ACTIVE_HWND.load(Ordering::Relaxed);
-            if last_hwnd_val != 0 {
-                WindowExt::force_focus_window(HWND(last_hwnd_val as _));
+            if let Some(target) = focus.target {
+                target.restore();
+            } else {
+                let last_hwnd_val = LAST_ACTIVE_HWND.load(Ordering::Relaxed);
+                if last_hwnd_val != 0 {
+                    WindowExt::force_focus_window(HWND(last_hwnd_val as _));
+                }
             }
         }
 
@@ -801,7 +830,7 @@ async fn handle_window_focus_for_paste(app_handle: &tauri::AppHandle) -> AppResu
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
 
-    Ok(())
+    Ok(focus)
 }
 
 /// Give keyboard ownership back to the paste target without needlessly
@@ -1352,6 +1381,7 @@ async fn perform_paste_action(
     content: Option<&str>,
     content_type: &str,
     move_to_top: Option<bool>,
+    focus: PasteFocus,
 ) -> AppResult<()> {
     println!(
         "[DEBUG] perform_paste_action: pinned={}",
@@ -1366,7 +1396,7 @@ async fn perform_paste_action(
     tokio::time::sleep(std::time::Duration::from_millis(40)).await;
 
     #[cfg(target_os = "windows")]
-    {
+    if focus.target.is_none() {
         let stole_focus = app_handle
             .get_webview_window("main")
             .and_then(|window| window.is_focused().ok())
@@ -1399,7 +1429,6 @@ async fn perform_paste_action(
         }
     }
 
-    // Send paste keystroke
     let paste_method = state
         .settings_repo
         .get("app.paste_method")
@@ -1407,6 +1436,8 @@ async fn perform_paste_action(
         .flatten()
         .unwrap_or_else(|| "auto".to_string());
     let paste_method = resolve_paste_method_for_target(&paste_method);
+    // The user may switch apps while the clipboard payload is being prepared.
+    focus.ensure_target_has_focus()?;
     send_paste_keystroke(&paste_method, content, Some(content_type));
 
     // Hide after paste if not pinned

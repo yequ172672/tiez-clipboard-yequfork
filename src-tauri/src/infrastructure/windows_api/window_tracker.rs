@@ -172,7 +172,7 @@ pub fn is_window_visible(hwnd: HWND) -> bool {
     unsafe { IsWindowVisible(hwnd).as_bool() }
 }
 
-fn is_system_focus_window(hwnd: HWND) -> bool {
+pub(crate) fn is_system_focus_window(hwnd: HWND) -> bool {
     if hwnd.0.is_null() {
         return true;
     }
