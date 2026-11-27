@@ -13,3 +13,7 @@ pub mod paste_queue;
 pub mod sensitive_align;
 pub mod sync_notifications;
 pub mod ui_sound;
+
+pub mod image_retention;
+pub mod history_search;
+pub mod idle_update;

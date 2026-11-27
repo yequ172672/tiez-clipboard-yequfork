@@ -580,9 +580,13 @@ impl PipelineStage for PersistenceStage {
             let session_history = ctx.app_handle.state::<SessionHistory>();
             let mut session = session_history.0.lock().unwrap();
             session.push_back(entry.clone());
-            if session.len() > 500 {
-                if let Some(removed) = session.pop_front() {
-                    let _ = ctx.app_handle.emit("clipboard-removed", removed.id);
+            if entry.content_type != "image"
+                && session.iter().filter(|item| item.content_type != "image").count() > 500
+            {
+                if let Some(index) = session.iter().position(|item| item.content_type != "image") {
+                    if let Some(removed) = session.remove(index) {
+                        let _ = ctx.app_handle.emit("clipboard-removed", removed.id);
+                    }
                 }
             }
         }

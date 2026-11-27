@@ -8,89 +8,20 @@
 构建脚本会把目标版本同步到 `package.json`、`src-tauri/Cargo.toml` 和
 `src-tauri/tauri.conf.json`，并校验更新接口、发布渠道与 Git 标签。
 
-## 群测试版
-
-测试版必须使用 SemVer 预发布后缀，例如：
-
-```json
-{
-  "beta": {
-    "windows": "1.0.0-beta.1",
-    "macos": "1.0.0-beta.1"
-  }
-}
-```
-
-推荐用 GitHub Actions 构建（两个平台都会签名，macOS 还会公证）：
-
-1. 开一个只改 `versions.json` 的 PR，CI 通过后合并到 `master`。
-2. 从 `master` 触发两个测试版工作流：
-
-   ```bash
-   gh workflow run release-beta-macos.yml --ref master -f git_ref=master
-   gh workflow run release-beta-windows.yml --ref master -f git_ref=master
-   ```
-
-3. 产物是 GitHub 上的**草稿**预发布版（`beta-mac-v…`、`beta-v…`），只有维护者能看到。
-
-不再为每个测试版单独建 `beta/…` 分支。
-
-测试分两个阶段：
-
-- **群测**：草稿保持不公开，维护者下载安装包发到测试群。此阶段不建版本后台的
-  beta 批次（自动更新要求下载地址公开）。
-- **公测**：群里的问题处理完后，把草稿发布为预发布版（不要设为 Latest），
-  再在 TieZ Analytics 后台建 beta 批次。
-
-也可以在对应系统上本地构建：
-
-```bash
-npm ci
-npm run release:beta:win
-# 或
-npm run release:beta:mac
-```
-
-构建结束后脚本会恢复 package、Cargo 和 Tauri 配置，只保留
-`versions.json` 中由维护者明确修改的版本号，避免误提交 beta 生成状态。
-
-构建前需要在本机环境中配置 Tauri 签名私钥。签名私钥不能提交到仓库、
-上传到版本后台或发送到测试群。
-
-测试版安装包会固定使用 `beta` 更新通道。服务端在 `channel=beta` 时会同时
-比较 beta 与 stable 上已发布的更高版本，因此测试用户可以从
-`1.0.0-beta.x` 通过「检查更新」升到正式版 `1.0.0` 及之后的 stable 补丁。
-正式版（1.0.0 起）也会查询 beta 渠道：有更新的测试版时，只在「设置 → 关于」里
-显示一行带「测试版」标记的提示，不弹窗；用户打开「接收测试版更新」后，测试版才会
-像普通更新一样提示。0.3.x / macOS 0.1.x 等旧版本不带渠道参数，只收到 stable。
-
-构建完成后：
-
-1. 将安装包发送给测试群。
-2. 如需让测试用户自动更新，将 updater 制品和 `.sig` 上传到 HTTPS 地址。
-3. 在 TieZ Analytics 后台创建 `beta` 发布批次，填写对应架构的 URL 和签名。
-4. 测试通过后，把不带预发布后缀的版本写入 `stable`，再走正式发布。
-
-如果只想单次发包、不提供后续自动更新，可以不在后台发布 beta 批次。
-
 ## 正式版
 
-更新 `stable` 版本后，在对应系统构建：
+1. 更新 versions.json 中的 stable 版本，并在目标平台构建。Windows 用 npm run release:stable:win，macOS 用 npm run release:stable:mac。
+2. 构建时使用分叉对应的 Tauri 签名私钥。公钥随应用分发，私钥保持在本机的用户目录或 CI 密钥库。后续更新继续使用同一签名密钥。
+3. 在分叉 GitHub 仓库创建 Release。Windows 手工发布标签使用 fork-v<版本号>。先在草稿验证，再发布并设为 Latest。
+4. 上传对应平台安装包、签名和 latest.json。清单中的 version 为应用 SemVer，platforms.windows-x86_64.url 为该版本的 GitHub Release 下载地址，signature 为 .sig 文件的文本内容。发布 macOS 时，同一清单还要包含已发布的 macOS 架构。
+5. 发布后访问 /releases/latest/download/latest.json，核对清单版本、下载内容和升级签名。已装分叉版可从该地址检查更新。
 
-```bash
-npm run release:stable:win
-# 或
-npm run release:stable:mac
-```
+## 测试版
 
-GitHub Actions 正式发布标签：
+测试版在 versions.json 使用 SemVer 预发布后缀。Windows 用 npm run release:beta:win，macOS 用 npm run release:beta:mac。构建准备脚本会恢复临时生成的配置。
 
-- Windows：`v1.0.0`
-- macOS：`mac-v1.0.0`
-
-工作流会阻止标签、平台版本、Cargo、Tauri 配置或更新通道不一致的构建。
+需要向测试用户提供应用内更新时，在 GitHub 上发布测试资产，并将对应的 latest.json 放到 tiez-beta 标签的 Release。该 Release 使用预发布状态。测试版安装包会查询这份清单，稳定版可在设置中开启测试版提示。
 
 ## 便携版
 
-Windows 便携版不会运行安装器自动更新。用户需要从官网或测试群下载新的
-便携包并替换程序文件，原有 `data` 目录会继续保留。
+Windows 便携 ZIP 包含 tiez-app.exe、data/ 和 README.txt。说明写明本次实际安装、手动升级和卸载步骤。便携版在分叉 Release 下载新版，退出应用后替换程序文件，保留原有 data/。

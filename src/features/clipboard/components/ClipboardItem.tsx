@@ -1,6 +1,7 @@
 import { getAppliedNativePalette } from "../../../shared/config/themes";
 import { useRef, useId, useEffect, useLayoutEffect, useState, useMemo, memo } from "react";
 import { createPortal } from "react-dom";
+import AppModal from "../../../shared/components/AppModal";
 import type { CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { WebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -9,6 +10,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import {
     Pin,
     PinOff,
+    Pencil,
     Eye,
     EyeOff,
     ExternalLink,
@@ -1088,6 +1090,40 @@ const ClipboardItem = ({
     }, [isEditingTags, onTagEditCancel]);
 
     const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+    const [editDraft, setEditDraft] = useState<string | null>(null);
+    const [editPending, setEditPending] = useState(false);
+    const [editError, setEditError] = useState(false);
+    const canEditContent = !isSensitiveHidden && ["text", "code", "url", "rich_text"].includes(item.content_type);
+
+    const openContentEditor = async () => {
+        setIsMoreMenuOpen(false);
+        setEditPending(true);
+        setEditError(false);
+        setEditDraft("");
+        try {
+            const [content] = await invoke<[string, string | null]>("get_clipboard_content_with_html", { id: item.id });
+            setEditDraft(content);
+        } catch (err) {
+            console.error(err);
+            setEditError(true);
+        } finally {
+            setEditPending(false);
+        }
+    };
+
+    const saveEditedContent = async () => {
+        if (!editDraft?.trim() || editPending) return;
+        setEditPending(true);
+        try {
+            await invoke("update_item_content", { id: item.id, newContent: editDraft });
+            setEditDraft(null);
+        } catch (err) {
+            console.error(err);
+            setEditError(true);
+        } finally {
+            setEditPending(false);
+        }
+    };
     const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; right: number; placement: 'top' | 'bottom' } | null>(null);
     const moreButtonRef = useRef<HTMLButtonElement | null>(null);
     const moreMenuRef = useRef<HTMLDivElement | null>(null);
@@ -1136,10 +1172,10 @@ const ClipboardItem = ({
     }, [isMoreMenuOpen]);
 
     useEffect(() => {
-        if ((!compactMode || isEditingTags || isEditingNote) && isMoreMenuOpen) {
+        if ((isEditingTags || isEditingNote) && isMoreMenuOpen) {
             setIsMoreMenuOpen(false);
         }
-    }, [compactMode, isEditingTags, isEditingNote, isMoreMenuOpen]);
+    }, [isEditingTags, isEditingNote, isMoreMenuOpen]);
 
     const sensitivePreview = useMemo(
         () => formatSensitivePreview(item.content, item.content_type, {
@@ -2234,18 +2270,19 @@ const ClipboardItem = ({
                     onTagEditCancel?.();
                     return;
                 }
-                if (target.closest('button, input, textarea, [role="button"], .drag-handle')) {
-                    return;
-                }
-                void hideCompactPreview();
+                if (isEditingNote || target.closest('input, textarea, [contenteditable], [role="menu"]')) return;
                 e.preventDefault();
-                if (target.closest('a')) {
-                    e.stopPropagation();
-                }
-                const now = Date.now();
-                lastPasteTriggeredRef.current = now;
-                onCopy(false); // The secondary paste; which button keeps the format is a setting (clickPaste.ts)
+                e.stopPropagation();
+                void hideCompactPreview();
                 onSelect();
+                const openUpwards = window.innerHeight - e.clientY < 300 && e.clientY > window.innerHeight / 2;
+                setMenuPos({
+                    top: openUpwards ? undefined : e.clientY,
+                    bottom: openUpwards ? window.innerHeight - e.clientY : undefined,
+                    right: Math.max(8, Math.min(window.innerWidth - e.clientX - 170, window.innerWidth - 180)),
+                    placement: openUpwards ? 'top' : 'bottom',
+                });
+                setIsMoreMenuOpen(true);
             }}
             onMouseEnter={(e) => {
                 if (!compactPreviewEnabled || isSplitViewActive()) return;
@@ -2439,155 +2476,6 @@ const ClipboardItem = ({
                                     >
                                         <MoreHorizontal size={13} />
                                     </button>
-                                    {isMoreMenuOpen && menuPos && createPortal(
-                                        <div
-                                            ref={moreMenuRef}
-                                            className="compact-action-menu"
-                                            role="menu"
-                                            aria-label={t('more_actions')}
-                                            style={{
-                                                position: 'fixed',
-                                                top: menuPos.top !== undefined ? `${menuPos.top}px` : undefined,
-                                                bottom: menuPos.bottom !== undefined ? `${menuPos.bottom}px` : undefined,
-                                                right: `${menuPos.right}px`,
-                                                zIndex: 100050,
-                                            }}
-                                            onMouseDown={(e) => e.stopPropagation()}
-                                            onClick={(e) => e.stopPropagation()}
-                                        >
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                className="compact-action-menu-item"
-                                                onClick={() => {
-                                                    setIsMoreMenuOpen(false);
-                                                    onCopy(true);
-                                                }}
-                                            >
-                                                <Copy size={13} />
-                                                <span>{t('copy')}</span>
-                                            </button>
-
-                                            {canReveal && (
-                                                <button
-                                                    type="button"
-                                                    role="menuitem"
-                                                    className={`compact-action-menu-item ${isRevealed ? "is-active" : ""}`}
-                                                    onClick={(e) => {
-                                                        setIsMoreMenuOpen(false);
-                                                        onToggleReveal(e);
-                                                    }}
-                                                >
-                                                    {isRevealed ? <EyeOff size={13} /> : <Eye size={13} />}
-                                                    <span>{isRevealed ? t('hide') : t('reveal')}</span>
-                                                </button>
-                                            )}
-
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                className="compact-action-menu-item"
-                                                onClick={(e) => {
-                                                    setIsMoreMenuOpen(false);
-                                                    onOpen(e);
-                                                }}
-                                            >
-                                                <ExternalLink size={13} />
-                                                <span>{t('open')}</span>
-                                            </button>
-
-                                            {item.content_type === 'image' && !isSensitiveHidden && (
-                                                <button
-                                                    type="button"
-                                                    role="menuitem"
-                                                    className="compact-action-menu-item"
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        setIsMoreMenuOpen(false);
-                                                        openPinStickerWindow(item);
-                                                    }}
-                                                >
-                                                    <PictureInPicture2 size={13} />
-                                                    <span>{t('pin_sticker')}</span>
-                                                </button>
-                                            )}
-
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                className={`compact-action-menu-item ${item.is_pinned ? "is-active" : ""}`}
-                                                onClick={(e) => {
-                                                    setIsMoreMenuOpen(false);
-                                                    onTogglePin(e);
-                                                }}
-                                            >
-                                                {item.is_pinned ? <PinOff size={13} /> : <Pin size={13} />}
-                                                <span>{item.is_pinned ? t('unpin') : t('pin')}</span>
-                                            </button>
-
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                className={`compact-action-menu-item ${item.tags && item.tags.length > 0 ? "is-active" : ""}`}
-                                                onClick={(e) => {
-                                                    setIsMoreMenuOpen(false);
-                                                    onToggleTagEditor(e);
-                                                }}
-                                            >
-                                                <Tag size={13} />
-                                                <span>{t('edit_tags')}</span>
-                                            </button>
-
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                className={`compact-action-menu-item ${item.note ? "is-active" : ""}`}
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    setIsMoreMenuOpen(false);
-                                                    onToggleNoteEditor(e);
-                                                }}
-                                            >
-                                                <StickyNote size={13} />
-                                                <span>{item.note ? t('edit_note') : t('add_note')}</span>
-                                            </button>
-
-                                            {(item.content_type === 'text' || item.content_type === 'rich_text') && aiEnabled && (
-                                                <button
-                                                    type="button"
-                                                    role="menuitem"
-                                                    className={`compact-action-menu-item ${isAIProcessing || showAIOptions ? "is-active" : ""}`}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        setIsMoreMenuOpen(false);
-                                                        if (!isAIProcessing) {
-                                                            setLocalAiOptionsOpen(prev => !prev);
-                                                            onAIOptionsToggle?.();
-                                                        }
-                                                    }}
-                                                >
-                                                    {isAIProcessing ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-                                                    <span>{t('ai_assistant')}</span>
-                                                </button>
-                                            )}
-
-                                            <div className="compact-action-menu-divider" role="separator" />
-
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                className="compact-action-menu-item danger"
-                                                onClick={(e) => {
-                                                    setIsMoreMenuOpen(false);
-                                                    onDelete(e);
-                                                }}
-                                            >
-                                                <Trash2 size={13} />
-                                                <span>{t('delete')}</span>
-                                            </button>
-                                        </div>,
-                                        document.body
-                                    )}
                                 </div>
                             ) : null
                         ) : (
@@ -2925,6 +2813,199 @@ const ClipboardItem = ({
             )}
 
             {compactMode && isEditingNote && renderNoteBlock()}
+
+            {isMoreMenuOpen && menuPos && createPortal(
+                <div
+                    ref={moreMenuRef}
+                    className="compact-action-menu"
+                    role="menu"
+                    aria-label={t('more_actions')}
+                    style={{
+                        position: 'fixed',
+                        top: menuPos.top !== undefined ? `${menuPos.top}px` : undefined,
+                        bottom: menuPos.bottom !== undefined ? `${menuPos.bottom}px` : undefined,
+                        right: `${menuPos.right}px`,
+                        zIndex: 100050,
+                    }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="compact-action-menu-item"
+                        onClick={() => {
+                            setIsMoreMenuOpen(false);
+                            onCopy(true);
+                        }}
+                    >
+                        <Copy size={13} />
+                        <span>{t('copy')}</span>
+                    </button>
+
+                    {canReveal && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className={`compact-action-menu-item ${isRevealed ? "is-active" : ""}`}
+                            onClick={(e) => {
+                                setIsMoreMenuOpen(false);
+                                onToggleReveal(e);
+                            }}
+                        >
+                            {isRevealed ? <EyeOff size={13} /> : <Eye size={13} />}
+                            <span>{isRevealed ? t('hide') : t('reveal')}</span>
+                        </button>
+                    )}
+
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="compact-action-menu-item"
+                        onClick={(e) => {
+                            setIsMoreMenuOpen(false);
+                            onOpen(e);
+                        }}
+                    >
+                        <ExternalLink size={13} />
+                        <span>{t('open')}</span>
+                    </button>
+
+                    {item.content_type === 'image' && !isSensitiveHidden && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="compact-action-menu-item"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setIsMoreMenuOpen(false);
+                                openPinStickerWindow(item);
+                            }}
+                        >
+                            <PictureInPicture2 size={13} />
+                            <span>{t('pin_sticker')}</span>
+                        </button>
+                    )}
+
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className={`compact-action-menu-item ${item.is_pinned ? "is-active" : ""}`}
+                        onClick={(e) => {
+                            setIsMoreMenuOpen(false);
+                            onTogglePin(e);
+                        }}
+                    >
+                        {item.is_pinned ? <PinOff size={13} /> : <Pin size={13} />}
+                        <span>{item.is_pinned ? t('unpin') : t('pin')}</span>
+                    </button>
+                    {canEditContent && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="compact-action-menu-item"
+                            onClick={() => void openContentEditor()}
+                        >
+                            <Pencil size={13} />
+                            <span>{t("edit_clipboard_content")}</span>
+                        </button>
+                    )}
+
+
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className={`compact-action-menu-item ${item.tags && item.tags.length > 0 ? "is-active" : ""}`}
+                        onClick={(e) => {
+                            setIsMoreMenuOpen(false);
+                            onToggleTagEditor(e);
+                        }}
+                    >
+                        <Tag size={13} />
+                        <span>{t('edit_tags')}</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className={`compact-action-menu-item ${item.note ? "is-active" : ""}`}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setIsMoreMenuOpen(false);
+                            onToggleNoteEditor(e);
+                        }}
+                    >
+                        <StickyNote size={13} />
+                        <span>{item.note ? t('edit_note') : t('add_note')}</span>
+                    </button>
+
+                    {(item.content_type === 'text' || item.content_type === 'rich_text') && aiEnabled && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className={`compact-action-menu-item ${isAIProcessing || showAIOptions ? "is-active" : ""}`}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setIsMoreMenuOpen(false);
+                                if (!isAIProcessing) {
+                                    setLocalAiOptionsOpen(prev => !prev);
+                                    onAIOptionsToggle?.();
+                                }
+                            }}
+                        >
+                            {isAIProcessing ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                            <span>{t('ai_assistant')}</span>
+                        </button>
+                    )}
+
+                    <div className="compact-action-menu-divider" role="separator" />
+
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="compact-action-menu-item danger"
+                        onClick={(e) => {
+                            setIsMoreMenuOpen(false);
+                            onDelete(e);
+                        }}
+                    >
+                        <Trash2 size={13} />
+                        <span>{t('delete')}</span>
+                    </button>
+                </div>,
+                document.body
+            )}
+
+            <AppModal
+                open={editDraft !== null}
+                onClose={() => { if (!editPending) setEditDraft(null); }}
+                theme={theme}
+                panelClassName="modal-panel edit-clipboard-dialog"
+                ariaLabel={t("edit_clipboard_content")}
+            >
+                <h3 className="confirm-dialog-title">{t("edit_clipboard_content")}</h3>
+                {item.content_type === "rich_text" && (
+                    <p className="confirm-dialog-message">{t("edit_clipboard_plain_hint")}</p>
+                )}
+                <textarea
+                    className="search-input edit-clipboard-text"
+                    aria-label={t("edit_clipboard_content")}
+                    rows={7}
+                    autoFocus
+                    disabled={editPending}
+                    value={editDraft ?? ""}
+                    onChange={(event) => setEditDraft(event.target.value)}
+                />
+                {editError && <p role="alert">{t("edit_clipboard_error")}</p>}
+                <div className="confirm-dialog-buttons">
+                    <button type="button" className="modal-button" disabled={editPending} onClick={() => setEditDraft(null)}>
+                        {t("cancel")}
+                    </button>
+                    <button type="button" className="modal-button primary" disabled={!editDraft?.trim() || editPending} onClick={() => void saveEditedContent()}>
+                        {t("save")}
+                    </button>
+                </div>
+            </AppModal>
 
             {/* AI Options - Compact Mode: Dropdown Panel, Normal Mode: Inline */}
             <AnimatePresence>

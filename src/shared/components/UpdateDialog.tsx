@@ -1,5 +1,6 @@
 import { Download, RefreshCw, X, ExternalLink } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { FORK_RELEASES_URL } from "../config/fork";
 import AppModal from "./AppModal";
 
 interface UpdateDialogProps {
@@ -28,7 +29,7 @@ const UpdateDialog = ({
   t
 }: UpdateDialogProps) => {
   const handleOpenWebsite = () => {
-    openUrl("https://tiez.name666.top/");
+    openUrl(FORK_RELEASES_URL);
   };
 
   return (

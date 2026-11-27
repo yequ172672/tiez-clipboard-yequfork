@@ -1,13 +1,14 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "TieZ",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "com.tiez",
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE0MDY1QzlGQkU0ODcwMjMKUldRamNFaStuMXdHcEtFWlNINnVJcVgxa2tRb0wrRlBjdzRmZ3Z1WGJxZ1V3R0w5ZmNUemtvRjMK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE3NTM0ODRFNjM4MTc2OEEKUldTS2RvRmpUa2hURndlZkNsZU5kbDNEajdKYmNEdFdVREFWMjRxUVJZbmJUMU1XR2FvOTdRVlEK",
+      "windows": { "installMode": "passive" },
       "endpoints": [
-        "https://tiez.name666.top/api/v1/latest-version?target={{target}}&arch={{arch}}&current_version={{current_version}}&channel=stable"
+        "https://github.com/yequ172672/tiez-clipboard-yequfork/releases/latest/download/latest.json"
       ]
     }
   },
@@ -145,7 +146,13 @@
                   "url": "https://tiez.name666.top/**"
                 },
                 {
-                  "url": "https://github.com/jimuzhe/tie-z/**"
+                  "url": "https://github.com/jimuzhe/tiez-clipboard/**"
+                },
+                {
+                  "url": "https://github.com/yequ172672/tiez-clipboard-yequfork/**"
+                },
+                {
+                  "url": "https://github.com/yequ172672"
                 }
               ]
             },

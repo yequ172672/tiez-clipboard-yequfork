@@ -6,6 +6,8 @@ import {
     type UpdateCheckResult
 } from "../../../shared/hooks/useAutoUpdate";
 import SettingsAbout from "./SettingsAbout";
+import { IdleUpdateSetting } from "./ForkSettings";
+import { FORK_FEEDBACK_URL, FORK_MAINTAINER_URL, ORIGINAL_AUTHOR_URL } from "../../../shared/config/fork";
 import BetaUpdatesSetting from "./BetaUpdatesSetting";
 import type { ReleaseChannel } from "../../../shared/lib/releaseBuild";
 
@@ -18,8 +20,6 @@ interface SettingsFooterProps {
     updateStatus: string;
     setUpdateStatus: (val: string) => void;
     onResetSettings: () => void;
-    emailCopied: boolean;
-    setEmailCopied: (val: boolean) => void;
 }
 
 const SettingsFooter = ({
@@ -30,15 +30,8 @@ const SettingsFooter = ({
     portable,
     updateStatus,
     setUpdateStatus,
-    onResetSettings,
-    emailCopied,
-    setEmailCopied
+    onResetSettings
 }: SettingsFooterProps) => {
-    const copyEmail = () => {
-        navigator.clipboard.writeText('tiez@name666.top');
-        setEmailCopied(true);
-        setTimeout(() => setEmailCopied(false), 2000);
-    };
     const updateButton = (
         <button
             type="button"
@@ -105,8 +98,6 @@ const SettingsFooter = ({
                 releaseChannel={releaseChannel}
                 portable={portable}
                 updateButton={updateButton}
-                emailCopied={emailCopied}
-                onCopyEmail={copyEmail}
                 onResetSettings={onResetSettings}
             />
         );
@@ -114,6 +105,7 @@ const SettingsFooter = ({
 
     return (
         <>
+            {!portable && <IdleUpdateSetting t={t} />}
             {/* Footer Actions */}
             <div style={{
                 marginTop: '16px',
@@ -136,12 +128,12 @@ const SettingsFooter = ({
                         justifyContent: 'center',
                         marginBottom: '0'
                     }}
-                    onClick={copyEmail}
+                    onClick={() => void openUrl(FORK_FEEDBACK_URL)}
                 >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <MessageSquare size={16} />
                         <span style={{ fontSize: 'var(--font-size-base)', fontWeight: 600 }}>
-                            {emailCopied ? t('email_copied') : t('feedback')}
+                            {t('feedback')}
                         </span>
                     </div>
                 </div>
@@ -214,7 +206,7 @@ const SettingsFooter = ({
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
                     <button
-                        onClick={() => openUrl('https://tiez.name666.top/')}
+                        onClick={() => openUrl(FORK_MAINTAINER_URL)}
                         style={{
                             fontSize: 'var(--font-size-xs)',
                             color: 'var(--accent-color)',
@@ -229,10 +221,10 @@ const SettingsFooter = ({
                         onMouseEnter={(e) => (e.currentTarget.style.opacity = '1')}
                         onMouseLeave={(e) => (e.currentTarget.style.opacity = '0.7')}
                     >
-                        {t('official_website')}
+                        {t('fork_maintainer')} · yequ172672
                     </button>
                     <button
-                        onClick={() => openUrl('https://github.com/jimuzhe/tiez-clipboard')}
+                        onClick={() => openUrl(ORIGINAL_AUTHOR_URL)}
                         style={{
                             fontSize: 'var(--font-size-xs)',
                             color: 'var(--accent-color)',
@@ -251,7 +243,7 @@ const SettingsFooter = ({
                         onMouseLeave={(e) => (e.currentTarget.style.opacity = '0.7')}
                     >
                         <Github size={12} />
-                        <span>GitHub</span>
+                        <span>{t('original_author')} · jimuzhe</span>
                     </button>
                 </div>
             </div>

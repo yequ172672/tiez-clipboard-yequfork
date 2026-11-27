@@ -35,7 +35,7 @@ interface AppHeaderProps {
   fileServerEnabled: boolean;
   isWindowPinned: boolean;
   setIsWindowPinned: (val: boolean) => void;
-  clearHistory: () => void;
+  clearHistory: (contentType?: string, tag?: string, label?: string) => void;
   showSearchBox: boolean;
   search: string;
   setSearch: (val: string) => void;
@@ -44,6 +44,7 @@ interface AppHeaderProps {
   showTagFilter: boolean;
   setShowTagFilter: (val: boolean) => void;
   allTags: string[];
+  categoryTags: string[];
   tagColors: Record<string, string>;
   searchIsFocused: boolean;
   setSearchIsFocused: (val: boolean) => void;
@@ -82,6 +83,7 @@ const AppHeader = ({
   showTagFilter,
   setShowTagFilter,
   allTags,
+  categoryTags,
   tagColors,
   searchIsFocused,
   setSearchIsFocused,
@@ -113,6 +115,9 @@ const AppHeader = ({
   };
 
   const searchVisible = showSearchBox || search.trim().length > 0;
+  const activeTag = /^tag:\s*(.+)$/i.exec(search.trim())?.[1];
+  const scopeLabel = activeTag || (typeFilter ? getTypeName(typeFilter) : undefined);
+  const clearLabel = scopeLabel ? t("clear_filtered_history").replace("{name}", scopeLabel) : t("clear_history");
   const isMac = isMacPlatform();
   const sortOptions: Array<{ value: ClipboardSortMode; label: string }> = [
     { value: "activity", label: t("clipboard_sort_activity") },
@@ -240,7 +245,7 @@ const AppHeader = ({
 
           {!showSettings && !showTagManager && !showEmojiPanel && (
             <>
-              <button className="btn-icon" title={t('clear_history')} aria-label={t('clear_history')} onClick={clearHistory}>
+              <button className="btn-icon" title={clearLabel} aria-label={clearLabel} onClick={() => clearHistory(typeFilter ?? undefined, activeTag, scopeLabel)}>
                 <Trash2 size={16} />
               </button>
               {tagManagerEnabled && (
@@ -427,8 +432,12 @@ const AppHeader = ({
                   {TYPE_FILTERS.map(type => (
                     <button
                       key={type ?? 'all'}
-                      className={`btn-icon ${typeFilter === type ? 'active' : ''}`}
-                      onClick={() => setTypeFilter(type)}
+                      className={`btn-icon ${!activeTag && typeFilter === type ? 'active' : ''}`}
+                      aria-pressed={!activeTag && typeFilter === type}
+                      onClick={() => {
+                        if (activeTag) setSearch("");
+                        setTypeFilter(type);
+                      }}
                       style={{
                         width: 'auto',
                         padding: '4px 8px',
@@ -443,6 +452,25 @@ const AppHeader = ({
                       {type === null ? t('type_all') : getTypeName(type)}
                     </button>
                   ))}
+                  {categoryTags.map((tag) => {
+                    const selected = activeTag?.toLowerCase() === tag.toLowerCase();
+                    return (
+                      <button
+                        key={tag}
+                        className={`btn-icon category-tag ${selected ? "active" : ""}`}
+                        aria-pressed={selected}
+                        title={tag}
+                        onClick={() => {
+                          setTypeFilter(null);
+                          setSearch(selected ? "" : "tag:" + tag);
+                          setShowTagFilter(false);
+                        }}
+                      >
+                        <Tag size={11} aria-hidden="true" />
+                        {tag}
+                      </button>
+                    );
+                  })}
                 </div>
 
             </div>

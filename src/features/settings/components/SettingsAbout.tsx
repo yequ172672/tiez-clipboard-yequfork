@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
-import { Check, Copy, ExternalLink, Github, Globe, MessageSquare, RotateCcw } from "lucide-react";
+import { ExternalLink, Github, Globe, MessageSquare, RotateCcw } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import appLogo from "../../../../src-tauri/icons/128x128@2x.png";
 import type { ReleaseChannel } from "../../../shared/lib/releaseBuild";
 import BetaUpdatesSetting from "./BetaUpdatesSetting";
+import { IdleUpdateSetting } from "./ForkSettings";
+import { FORK_FEEDBACK_URL, FORK_MAINTAINER_URL, FORK_REPO_URL, ORIGINAL_AUTHOR_URL } from "../../../shared/config/fork";
 
 interface SettingsAboutProps {
     t: (key: string) => string;
@@ -11,12 +13,10 @@ interface SettingsAboutProps {
     releaseChannel: ReleaseChannel;
     portable: boolean;
     updateButton: ReactNode;
-    emailCopied: boolean;
-    onCopyEmail: () => void;
     onResetSettings: () => void;
 }
 
-const SettingsAbout = ({ t, appVersion, releaseChannel, portable, updateButton, emailCopied, onCopyEmail, onResetSettings }: SettingsAboutProps) => (
+const SettingsAbout = ({ t, appVersion, releaseChannel, portable, updateButton, onResetSettings }: SettingsAboutProps) => (
     <section className="settings-about" aria-label={t("settings_about")}>
         <header className="settings-about-header">
             <div className="settings-about-identity">
@@ -41,34 +41,43 @@ const SettingsAbout = ({ t, appVersion, releaseChannel, portable, updateButton, 
             {updateButton}
         </div>
 
+        {!portable && <IdleUpdateSetting t={t} />}
         <BetaUpdatesSetting t={t} releaseChannel={releaseChannel} portable={portable} />
 
         <section className="settings-about-resources" aria-labelledby="settings-about-links-title">
             <h3 id="settings-about-links-title">{t("about_links")}</h3>
             <div className="settings-about-links">
-                <button type="button" className="settings-about-link" onClick={() => void openUrl("https://tiez.name666.top/")}>
+                <button type="button" className="settings-about-link" onClick={() => void openUrl(FORK_REPO_URL)}>
                     <Globe size={18} aria-hidden="true" />
                     <span className="settings-about-link-text">
-                        <strong>{t("official_website")}</strong>
-                        <span>{t("about_website_desc")}</span>
+                        <strong>{t("fork_repository")}</strong>
+                        <span>yequ172672/tiez-clipboard-yequfork</span>
                     </span>
                     <ExternalLink size={14} className="settings-about-link-end" aria-hidden="true" />
                 </button>
-                <button type="button" className="settings-about-link" onClick={() => void openUrl("https://github.com/jimuzhe/tiez-clipboard")}>
+                <button type="button" className="settings-about-link" onClick={() => void openUrl(ORIGINAL_AUTHOR_URL)}>
                     <Github size={18} aria-hidden="true" />
                     <span className="settings-about-link-text">
-                        <strong>GitHub</strong>
-                        <span>{t("about_github_desc")}</span>
+                        <strong>{t("original_author")}</strong>
+                        <span>jimuzhe</span>
                     </span>
                     <ExternalLink size={14} className="settings-about-link-end" aria-hidden="true" />
                 </button>
-                <button type="button" className="settings-about-link" onClick={onCopyEmail} title={t("about_feedback_desc")}>
+                <button type="button" className="settings-about-link" onClick={() => void openUrl(FORK_MAINTAINER_URL)}>
+                    <Github size={18} aria-hidden="true" />
+                    <span className="settings-about-link-text">
+                        <strong>{t("fork_maintainer")}</strong>
+                        <span>github.com/yequ172672</span>
+                    </span>
+                    <ExternalLink size={14} className="settings-about-link-end" aria-hidden="true" />
+                </button>
+                <button type="button" className="settings-about-link" onClick={() => void openUrl(FORK_FEEDBACK_URL)}>
                     <MessageSquare size={18} aria-hidden="true" />
                     <span className="settings-about-link-text">
-                        <strong aria-live="polite">{emailCopied ? t("email_copied") : t("feedback")}</strong>
-                        <span>tiez@name666.top</span>
+                        <strong>{t("feedback")}</strong>
+                        <span>GitHub Issues</span>
                     </span>
-                    {emailCopied ? <Check size={14} className="settings-about-link-end" aria-hidden="true" /> : <Copy size={14} className="settings-about-link-end" aria-hidden="true" />}
+                    <ExternalLink size={14} className="settings-about-link-end" aria-hidden="true" />
                 </button>
             </div>
         </section>

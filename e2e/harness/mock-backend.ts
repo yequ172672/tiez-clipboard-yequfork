@@ -120,17 +120,38 @@ export const backendCommands: Record<string, (args: Args) => unknown> = {
 
   get_clipboard_history: ({ limit, offset, contentType }) =>
     ordered().filter((e) => !contentType || e.content_type === contentType).slice(offset, offset + limit),
-  search_clipboard_history: ({ searchTerm, limit, tagOnly, noteOnly }) => {
+  search_clipboard_history: ({ searchTerm, limit, tagOnly, noteOnly, contentType }) => {
     const term = String(searchTerm).toLowerCase();
-    return ordered().filter((e) =>
+    return ordered().filter((e) => !contentType || e.content_type === contentType).filter((e) =>
       tagOnly ? e.tags.some((t) => t.toLowerCase() === term)
         : noteOnly ? (e.note ?? '').toLowerCase().includes(term)
           : matches(e, term)).slice(0, limit);
   },
   get_db_count: () => history.length,
+  get_all_tags_info: () => {
+    const tags: Record<string, number> = {};
+    for (const entry of history) {
+      for (const tag of entry.tags) tags[tag] = (tags[tag] ?? 0) + 1;
+    }
+    return tags;
+  },
+  get_clipboard_content_with_html: ({ id }) => {
+    const entry = history.find((item) => item.id === id);
+    return [entry?.content ?? "", entry?.html_content ?? null];
+  },
+  update_item_content: ({ id, newContent }) => {
+    update(id, { content: newContent, preview: newContent });
+    emitBackendEvent("clipboard-changed", null);
+    return null;
+  },
 
   delete_clipboard_entry: ({ id }) => { history = history.filter((e) => e.id !== id); return null; },
-  clear_clipboard_history: () => { history = history.filter((e) => e.is_pinned || e.tags.length > 0); return null; },
+  clear_clipboard_history: ({ contentType, tag }) => {
+    history = history.filter((entry) => entry.is_pinned
+      || (contentType && entry.content_type !== contentType)
+      || (tag ? !entry.tags.includes(tag) : entry.tags.length > 0));
+    return null;
+  },
   toggle_clipboard_pin: ({ id, isPinned }) => {
     update(id, { is_pinned: isPinned, pinned_order: isPinned ? Date.now() : undefined, sort_at: Date.now() });
     return null;

@@ -226,7 +226,9 @@ export const useAutoUpdate = () => {
     });
 
     const timer = setTimeout(() => {
-      checkUpdate();
+      void invoke<Record<string, string>>("get_settings").then((settings) => {
+        if (settings["app.idle_auto_update"] !== "true") void checkUpdate();
+      }).catch(console.error);
     }, 5000);
 
     let unlisten: (() => void) | undefined;

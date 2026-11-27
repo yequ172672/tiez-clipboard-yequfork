@@ -624,7 +624,8 @@ pub fn seed_defaults(conn: &Connection) -> Result<()> {
         [],
     );
     let _ = conn.execute(
-        "INSERT OR IGNORE INTO settings (key, value) VALUES ('app.persistent_limit', '500')",
+        "INSERT OR IGNORE INTO settings (key, value) VALUES ('app.persistent_limit', '500'),
+            ('app.keep_images', 'false'), ('app.image_retention_hours', '24'), ('app.idle_auto_update', 'false')",
         [],
     );
 

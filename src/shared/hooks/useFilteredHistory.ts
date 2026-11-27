@@ -66,10 +66,13 @@ export const useFilteredHistory = ({
 
       if (!parsed.raw) return true;
 
-      const isServerSearchResult = (item as any)._serverSearchMatched === parsed.raw;
-      return entryMatchesSearch(item, parsed, { isServerSearchResult });
+      const isServerSearchResult = item._serverSearchMatched === parsed.raw;
+      return isServerSearchResult || entryMatchesSearch(item, parsed);
     });
 
+    if (parsed.raw && filtered.some((item) => item._serverSearchMatched === parsed.raw)) {
+      return filtered;
+    }
     return filtered.sort((a, b) => compareClipboardEntries(a, b, sortMode));
   }, [history, search, typeFilter, sortMode]);
 };

@@ -52,10 +52,8 @@ try {
   if (prepareOnly) {
     console.log(`[build-release] Prepared ${channel}/${platform} without building`);
   } else {
-    const tauriCli = process.platform === "win32"
-      ? resolve("node_modules/.bin/tauri.cmd")
-      : resolve("node_modules/.bin/tauri");
-    run(tauriCli, ["build", ...extraArgs]);
+    const tauriCli = resolve("node_modules/@tauri-apps/cli/tauri.js");
+    run(node, [tauriCli, "build", ...extraArgs]);
     console.log(`[build-release] Finished ${channel}/${platform}`);
   }
 } catch (error) {

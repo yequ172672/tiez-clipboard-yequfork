@@ -14,7 +14,6 @@ if (applyVersion.status !== 0) {
 const isCi = process.env.GITHUB_ACTIONS === "true" || process.env.CI === "true";
 
 const requiredInCi = [
-  "TIEZ_UPDATE_ENDPOINT",
   "TIEZ_ANNOUNCEMENT_PING_URL"
 ];
 
@@ -28,9 +27,6 @@ for (const key of requiredInCi) {
 const configPath = resolve("src-tauri/tauri.conf.json");
 const config = JSON.parse(readFileSync(configPath, "utf8"));
 
-const updateEndpoint =
-  process.env.TIEZ_UPDATE_ENDPOINT?.trim() ||
-  process.env.VITE_TIEZ_UPDATE_ENDPOINT?.trim();
 const updaterPublicKey =
   process.env.TIEZ_UPDATER_PUBLIC_KEY?.trim() ||
   config.plugins?.updater?.pubkey?.trim();
@@ -40,42 +36,13 @@ if (!["stable", "beta"].includes(releaseChannel)) {
   process.exit(1);
 }
 
-function buildDynamicUpdaterEndpoint(endpoint) {
-  const withoutLegacyPlatform = endpoint
-    .replace(/([?&])platform=\{\{target\}\}(&?)/, (_match, prefix, suffix) => {
-      if (prefix === "?" && suffix) return "?";
-      if (prefix === "&" && suffix) return "&";
-      return "";
-    })
-    .replace(/[?&]$/, "");
-  const params = [
-    ["target", "{{target}}"],
-    ["arch", "{{arch}}"],
-    ["current_version", "{{current_version}}"],
-    ["channel", releaseChannel],
-  ];
-  let result = withoutLegacyPlatform;
-
-  for (const [key, value] of params) {
-    const pattern = new RegExp(`(?:[?&])${key}=`);
-    if (pattern.test(result)) {
-      if (key === "channel") {
-        result = result.replace(/([?&]channel=)[^&]*/i, `$1${value}`);
-      }
-      continue;
-    }
-    result += `${result.includes("?") ? "&" : "?"}${key}=${value}`;
-  }
-  return result;
-}
-
-const endpointSource = updateEndpoint || config.plugins?.updater?.endpoints?.[0];
-if (endpointSource) {
-  config.plugins ??= {};
-  config.plugins.updater ??= {};
-  const finalEndpoint = buildDynamicUpdaterEndpoint(endpointSource);
-  config.plugins.updater.endpoints = [finalEndpoint];
-}
+const releases = "https://github.com/yequ172672/tiez-clipboard-yequfork/releases";
+const finalEndpoint = releaseChannel === "beta"
+  ? releases + "/download/tiez-beta/latest.json"
+  : releases + "/latest/download/latest.json";
+config.plugins.updater.endpoints = releaseChannel === "beta"
+  ? [finalEndpoint, releases + "/latest/download/latest.json"]
+  : [finalEndpoint];
 
 if (updaterPublicKey) {
   config.plugins ??= {};
@@ -87,9 +54,7 @@ writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
 
 console.log("[configure-release] Updated Tauri release config");
 console.log(`[configure-release] release channel: ${releaseChannel}`);
-if (endpointSource) {
-  console.log(`[configure-release] updater endpoint: ${config.plugins.updater.endpoints[0]}`);
-}
+console.log("[configure-release] updater endpoint:", finalEndpoint);
 if (updaterPublicKey) {
   console.log("[configure-release] updater public key: available");
 }

@@ -325,6 +325,40 @@ test('清空记录：取消不清空，确认才清空', async ({ app, screen, b
   await expect(main.getByText(SAMPLE.rich.text, { exact: false }).first()).toBeVisible();
 });
 
+test('分类清理只影响所选类型，标签在首行可以直接筛选', async ({ app, screen, browser }) => {
+  await app.open('/');
+  await screen.getByRole('button', '工作').first().tap();
+  await expect(screen.getByRole('textbox', '搜索复制过的内容')).toHaveValue('tag:工作');
+  await screen.getByRole('button', '链接').tap();
+  await resetCalls(browser);
+  await screen.getByRole('button', '清理「链接」').tap();
+  await screen.getByRole('button', '清空').tap();
+  await expect.poll(() => callsTo(browser, 'clear_clipboard_history')).toEqual([
+    expect.objectContaining({ args: { contentType: 'url' } }),
+  ]);
+  await screen.getByRole('button', '全部').tap();
+  await expect(screen.getByText(SAMPLE.chat.text).first()).toBeVisible();
+  await expect(screen.getByText(SAMPLE.url.text)).toBeHidden();
+});
+
+test('字母触发搜索，右键显示直接编辑入口且不会粘贴', async ({ app, screen, browser }) => {
+  await app.open('/');
+  await expect(screen.getByText(SAMPLE.pinned.text).first()).toBeVisible();
+  await browser.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await browser.keyboard.press('M');
+  await expect(screen.getByRole('textbox', '搜索复制过的内容')).toHaveValue(/m/i);
+  await app.open('/');
+  await expect(screen.getByText(SAMPLE.pinned.text).first()).toBeVisible();
+  await resetCalls(browser);
+  await browser.evaluate(() => {
+    document.getElementById('clipboard-item-90001')?.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true, cancelable: true, button: 2, clientX: 140, clientY: 140,
+    }));
+  });
+  await expect(screen.getByRole('menuitem', '编辑内容')).toBeVisible();
+  expect(await callsTo(browser, 'copy_to_clipboard')).toEqual([]);
+});
+
 test('设置：切换分组替换内容，修改选项会保存', async ({ app, screen, browser }) => {
   await app.open('/');
   await screen.getByRole('button', '设置').tap();

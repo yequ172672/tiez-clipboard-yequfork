@@ -362,7 +362,6 @@ const SettingsPanel = (props: SettingsPanelProps) => {
         aiProfiles, setAiProfiles, aiAssignedProfileTask, setAiAssignedProfileTask, aiAssignedProfileMouthpiece, setAiAssignedProfileMouthpiece, aiAssignedProfileTranslate, setAiAssignedProfileTranslate
     } = props;
 
-    const [emailCopied, setEmailCopied] = useState(false);
     const [appVersion, setAppVersion] = useState("");
     const [releaseBuildInfo, setReleaseBuildInfo] = useState<ReleaseBuildInfo>({
         channel: "stable",
@@ -912,8 +911,6 @@ const SettingsPanel = (props: SettingsPanelProps) => {
             updateStatus={updateStatus}
             setUpdateStatus={setUpdateStatus}
             onResetSettings={handleResetSettings}
-            emailCopied={emailCopied}
-            setEmailCopied={setEmailCopied}
         />
     );
 

@@ -158,6 +158,13 @@ pub trait ClipboardRepository {
     ) -> Result<Vec<ClipboardEntry>, String>;
     fn delete(&self, id: i64, data_dir: Option<&std::path::Path>) -> Result<(), String>;
     fn clear(&self, data_dir: Option<&std::path::Path>) -> Result<(), String>;
+    fn clear_filtered(
+        &self,
+        data_dir: Option<&std::path::Path>,
+        content_type: Option<&str>,
+        tag: Option<&str>,
+        older_than: Option<i64>,
+    ) -> Result<usize, String>;
     fn get_count(&self) -> Result<i64, String>;
     fn increment_use_count(&self, id: i64) -> Result<(), String>;
     fn touch_entry(&self, id: i64, timestamp: i64) -> Result<(), String>;
@@ -1090,7 +1097,7 @@ impl SqliteClipboardRepository {
             if let Ok(limit) = limit_str.parse::<i32>() {
                 // Count non-pinned entries
                 let count: i32 = conn.query_row(
-                    "SELECT COUNT(*) FROM clipboard_history WHERE is_pinned = 0 AND (tags = '[]' OR tags IS NULL)",
+                    "SELECT COUNT(*) FROM clipboard_history WHERE is_pinned = 0 AND content_type != 'image' AND (tags = '[]' OR tags IS NULL)",
                     [],
                     |row| row.get(0)
                 ).map_err(|e| e.to_string())?;
@@ -1102,7 +1109,7 @@ impl SqliteClipboardRepository {
                         let mut stmt = conn
                             .prepare(
                                 "SELECT id FROM clipboard_history 
-                             WHERE is_pinned = 0 AND (tags = '[]' OR tags IS NULL)
+                             WHERE is_pinned = 0 AND content_type != 'image' AND (tags = '[]' OR tags IS NULL)
                              ORDER BY sort_at ASC
                              LIMIT ?",
                             )
@@ -1359,6 +1366,106 @@ impl SqliteClipboardRepository {
         } else {
             Ok(None)
         }
+    }
+}
+
+impl SqliteClipboardRepository {
+    pub fn search_ranked(
+        &self,
+        term: &str,
+        limit: usize,
+        content_type: Option<&str>,
+        tag_only: bool,
+        note_only: bool,
+        metadata: bool,
+    ) -> Result<Vec<(i32, ClipboardEntry)>, String> {
+        use crate::services::history_search::{body_score, fuzzy_score};
+        use rusqlite::functions::FunctionFlags;
+
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.create_scalar_function(
+            "tiez_fuzzy",
+            3,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |args| {
+                let value = args.get_raw(0).as_str().unwrap_or_default();
+                let term = args.get_raw(1).as_str().unwrap_or_default();
+                let pinyin = args.get::<bool>(2)?;
+                Ok(fuzzy_score(value, term, pinyin))
+            },
+        ).map_err(|e| e.to_string())?;
+
+        // Only evaluate tag names once each, and rank on metadata before
+        // loading the full contents of the winning rows.
+        let score = if tag_only {
+            "CASE WHEN EXISTS (
+              SELECT 1 FROM entry_tags et WHERE et.entry_id = ch.id AND et.tag COLLATE NOCASE = ?1
+            ) THEN 4 ELSE 0 END"
+        } else if note_only {
+            "tiez_fuzzy(COALESCE(ch.note, ''), ?1, 1)"
+        } else if metadata {
+            "MAX(tiez_fuzzy(COALESCE(ch.note, ''), ?1, 1),
+                 COALESCE((SELECT MAX(ms.score) FROM entry_tags et
+                       JOIN matching_tags ms ON ms.tag = et.tag WHERE et.entry_id = ch.id), 0))"
+        } else {
+            "MAX(tiez_fuzzy(ch.source_app, ?1, 0),
+                 CASE WHEN ch.content_type IN ('text','code','url','rich_text') THEN
+                     MAX(tiez_fuzzy(ch.preview, ?1, 0), tiez_fuzzy(ch.content, ?1, 0))
+                 ELSE 0 END)"
+        };
+        let sql = format!(
+            "WITH matching_tags AS MATERIALIZED (
+                SELECT tag, tiez_fuzzy(tag, ?1, 1) AS score FROM (SELECT DISTINCT tag FROM entry_tags)
+             ), ranked AS MATERIALIZED (
+                SELECT ch.id, ch.sort_at, {score} AS score
+                FROM clipboard_history ch
+                WHERE (?2 IS NULL OR ch.content_type = ?2) {}
+             )
+             SELECT ch.id, ch.content_type, ch.content, ch.html_content, ch.source_app, ch.sort_at,
+                    ch.preview, ch.is_pinned, ch.tags, ch.use_count, ch.is_external, ch.pinned_order,
+                    ch.source_app_path, ch.note, ch.created_at, ch.last_used_at, ch.sort_at, r.score
+             FROM ranked r JOIN clipboard_history ch ON ch.id = r.id
+             WHERE r.score > 0
+             ORDER BY r.score DESC, r.sort_at DESC, r.id DESC
+             LIMIT ?3",
+            if note_only { "AND TRIM(ch.note) != ''" } else { "" }
+        );
+        let raw = {
+            let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+            let rows = stmt.query_map(params![term, content_type, limit as i64], |row| {
+                Ok((row.get::<_, i32>(17)?, Self::parse_raw_history_row(row)?))
+            }).map_err(|e| e.to_string())?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+        };
+
+        // Reuse the existing encrypted-body search if metadata produced no
+        // results. The plain-body ranking never treats encrypted file paths
+        // as searchable clipboard text.
+        drop(conn);
+        let mut entries = Vec::new();
+        for (score, row) in raw {
+            for entry in self.decrypt_rows_skipping_unreadable(vec![row]) {
+                let score = if metadata { score } else { body_score(&entry, term) };
+                if score > 0 {
+                    entries.push((score, entry));
+                }
+            }
+        }
+        if !metadata && entries.len() < limit {
+            let old_matches = self.search(term, limit as i32, false, false)?;
+            let mut seen: HashSet<_> = entries.iter().map(|(_, entry)| entry.id).collect();
+            for entry in old_matches {
+                if content_type.is_none_or(|kind| kind == entry.content_type) && seen.insert(entry.id) {
+                    let score = body_score(&entry, term);
+                    if score > 0 {
+                        entries.push((score, entry));
+                    }
+                }
+            }
+        }
+        entries.sort_unstable_by_key(|(score, entry)| std::cmp::Reverse((*score, entry.sort_at, entry.id)));
+        entries.truncate(limit);
+        Ok(entries)
     }
 }
 
@@ -1728,22 +1835,37 @@ impl ClipboardRepository for SqliteClipboardRepository {
     }
 
     fn clear(&self, data_dir: Option<&std::path::Path>) -> Result<(), String> {
+        self.clear_filtered(data_dir, None, None, None).map(|_| ())
+    }
+
+    fn clear_filtered(
+        &self,
+        data_dir: Option<&std::path::Path>,
+        content_type: Option<&str>,
+        tag: Option<&str>,
+        older_than: Option<i64>,
+    ) -> Result<usize, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let transaction = conn.unchecked_transaction().map_err(|e| e.to_string())?;
 
-        // Get IDs of unpinned items without tags.
         let ids = {
             let mut stmt = transaction
                 .prepare(
                     "SELECT id FROM clipboard_history
              WHERE is_pinned = 0
-               AND NOT EXISTS (SELECT 1 FROM entry_tags WHERE entry_id = clipboard_history.id)",
+               AND (?1 IS NULL OR content_type = ?1)
+               AND (?2 IS NULL OR COALESCE(NULLIF(created_at, 0), timestamp) <= ?2)
+               AND ((?3 IS NULL AND NOT EXISTS (
+                        SELECT 1 FROM entry_tags WHERE entry_id = clipboard_history.id))
+                 OR (?3 IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM entry_tags WHERE entry_id = clipboard_history.id
+                        AND tag COLLATE NOCASE = ?3)))",
                 )
                 .map_err(|e| e.to_string())?;
             let rows = stmt
-                .query_map([], |row| row.get::<_, i64>(0))
+                .query_map(params![content_type, older_than, tag], |row| row.get::<_, i64>(0))
                 .map_err(|e| e.to_string())?;
-            rows.filter_map(Result::ok).collect::<Vec<i64>>()
+            rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
         };
 
         // Keep per-entry cleanup/tombstones, but commit them as one transaction.
@@ -1757,7 +1879,7 @@ impl ClipboardRepository for SqliteClipboardRepository {
         transaction.commit().map_err(|e| e.to_string())?;
         // Files go only once the rows are really gone.
         remove_attachment_files(unused);
-        Ok(())
+        Ok(ids.len())
     }
 
     fn get_count(&self) -> Result<i64, String> {
@@ -1899,6 +2021,51 @@ mod tests {
             }
         }
         repo
+    }
+
+    #[test]
+    fn ranked_metadata_finds_pinyin_without_scanning_unrelated_body_matches() {
+        let repo = search_repository(
+            "INSERT INTO clipboard_history
+                (id, content_type, content, source_app, timestamp, sort_at, preview, tags, note)
+             VALUES
+                (1, 'text', 'body', 'App', 11, 11, '', '[\"模板\"]', ''),
+                (2, 'url', 'https://example.test', 'App', 22, 22, '', '[]', '回帖模板'),
+                (3, 'text', 'mb', 'App', 33, 33, '', '[]', '');",
+        );
+        let ids = |items: Vec<(i32, ClipboardEntry)>| {
+            items.into_iter().map(|(_, item)| item.id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(repo.search_ranked("mb", 10, None, false, false, true).unwrap()), vec![2, 1]);
+        assert_eq!(ids(repo.search_ranked("mb", 1, Some("text"), false, false, true).unwrap()), vec![1]);
+        assert_eq!(ids(repo.search_ranked("mb", 10, None, false, true, true).unwrap()), vec![2]);
+        assert_eq!(ids(repo.search_ranked("mb", 10, None, false, false, false).unwrap()), vec![3]);
+    }
+
+    #[test]
+    fn scoped_cleanup_and_storage_budget_keep_other_categories() {
+        let repo = search_repository(
+            "INSERT INTO settings (key, value) VALUES ('app.persistent_limit', '1');
+             INSERT INTO clipboard_history
+                (id, content_type, content, source_app, timestamp, created_at, sort_at, preview, tags, is_pinned)
+             VALUES
+                (1, 'image', 'old.png', 'App', 90, 1, 90, '', '[]', 0),
+                (2, 'image', 'keep.png', 'App', 99, 99, 99, '', '[]', 0),
+                (3, 'image', 'tagged.png', 'App', 1, 1, 1, '', '[\"模板\"]', 0),
+                (4, 'image', 'pinned.png', 'App', 1, 1, 1, '', '[]', 1),
+                (5, 'text', 'budget 1', 'App', 1, 1, 1, '', '[]', 0),
+                (6, 'text', 'budget 2', 'App', 2, 2, 2, '', '[]', 0);",
+        );
+        {
+            let conn = repo.conn.lock().unwrap();
+            assert_eq!(repo.enforce_limit_with_conn(&conn, None).unwrap(), vec![5]);
+        }
+        assert_eq!(repo.clear_filtered(None, Some("image"), None, Some(50)).unwrap(), 1);
+        assert_eq!(repo.clear_filtered(None, Some("image"), None, None).unwrap(), 1);
+        assert_eq!(repo.clear_filtered(None, None, Some("模板"), None).unwrap(), 1);
+        assert_eq!(repo.get_count().unwrap(), 2);
+        assert!(repo.get_entry_by_id(4).unwrap().is_some());
+        assert!(repo.get_entry_by_id(6).unwrap().is_some());
     }
 
     #[test]

@@ -34,24 +34,13 @@ pub struct BetaUpdateMetadata {
     raw_json: serde_json::Value,
 }
 
-/// The configured update endpoint, asking the beta channel instead.
+const STABLE_UPDATER_ASSET: &str = "/releases/latest/download/latest.json";
+const BETA_UPDATER_ASSET: &str = "/releases/download/tiez-beta/latest.json";
+
 fn beta_endpoint(endpoint: &str) -> String {
-    match endpoint.find("channel=") {
-        Some(start) => {
-            let value_start = start + "channel=".len();
-            let value_end = endpoint[value_start..]
-                .find('&')
-                .map_or(endpoint.len(), |i| value_start + i);
-            format!("{}beta{}", &endpoint[..value_start], &endpoint[value_end..])
-        }
-        None if endpoint.contains('?') => format!("{endpoint}&channel=beta"),
-        None => format!("{endpoint}?channel=beta"),
-    }
+    endpoint.replace(STABLE_UPDATER_ASSET, BETA_UPDATER_ASSET)
 }
 
-/// Stable builds ask the beta channel too. The server returns the newer of
-/// beta and stable there; with `include_stable` off only a pre-release counts
-/// (the normal check already covers stable updates).
 #[tauri::command]
 pub async fn check_beta_update(
     webview: tauri::Webview,
@@ -70,9 +59,13 @@ pub async fn check_beta_update(
         .and_then(|endpoint| endpoint.as_str())
         .ok_or_else(|| "no update endpoint configured".to_string())?;
     let url = tauri::Url::parse(&beta_endpoint(endpoint)).map_err(|e| e.to_string())?;
+    let mut endpoints = vec![url];
+    if include_stable {
+        endpoints.push(tauri::Url::parse(endpoint).map_err(|e| e.to_string())?);
+    }
     let update = webview
         .updater_builder()
-        .endpoints(vec![url])
+        .endpoints(endpoints)
         .map_err(|e| e.to_string())?
         .header("Cache-Control", "no-cache")
         .map_err(|e| e.to_string())?
@@ -100,20 +93,12 @@ pub async fn check_beta_update(
 
 #[cfg(test)]
 mod tests {
-    use super::beta_endpoint;
+    use super::*;
 
     #[test]
-    fn beta_endpoint_switches_or_adds_the_channel() {
-        let base = "https://tiez.name666.top/api/v1/latest-version";
-        assert_eq!(
-            beta_endpoint(&format!("{base}?target={{{{target}}}}&channel=stable")),
-            format!("{base}?target={{{{target}}}}&channel=beta")
-        );
-        assert_eq!(
-            beta_endpoint(&format!("{base}?channel=stable&arch={{{{arch}}}}")),
-            format!("{base}?channel=beta&arch={{{{arch}}}}")
-        );
-        assert_eq!(beta_endpoint(&format!("{base}?target=x")), format!("{base}?target=x&channel=beta"));
-        assert_eq!(beta_endpoint(base), format!("{base}?channel=beta"));
+    fn beta_endpoint_uses_the_fork_beta_asset() {
+        let root = "https://github.com/yequ172672/tiez-clipboard-yequfork";
+        assert_eq!(beta_endpoint(&format!("{root}{STABLE_UPDATER_ASSET}")),
+            format!("{root}{BETA_UPDATER_ASSET}"));
     }
 }

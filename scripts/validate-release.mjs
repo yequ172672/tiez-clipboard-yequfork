@@ -48,17 +48,16 @@ for (const [source, value] of [
   }
 }
 
-const endpoint = tauriConfig.plugins?.updater?.endpoints?.[0] || "";
-for (const placeholder of ["{{target}}", "{{arch}}", "{{current_version}}"]) {
-  if (!endpoint.includes(placeholder)) {
-    fail(`updater endpoint is missing ${placeholder}`);
-  }
+const releases = "https://github.com/yequ172672/tiez-clipboard-yequfork/releases";
+const endpoints = tauriConfig.plugins?.updater?.endpoints;
+const stableEndpoint = releases + "/latest/download/latest.json";
+const betaEndpoint = releases + "/download/tiez-beta/latest.json";
+const expectedEndpoints = channel === "beta" ? [betaEndpoint, stableEndpoint] : [stableEndpoint];
+if (JSON.stringify(endpoints) !== JSON.stringify(expectedEndpoints)) {
+  fail("updater endpoints must point to the fork's GitHub release manifests");
 }
-if (!endpoint.startsWith("https://")) {
-  fail("updater endpoint must use HTTPS");
-}
-if (!endpoint.includes(`channel=${channel}`)) {
-  fail(`updater endpoint does not target the ${channel} channel`);
+if (!tauriConfig.plugins?.updater?.pubkey?.trim()) {
+  fail("updater public key is missing");
 }
 
 const tag = (process.env.GITHUB_REF_NAME || "").trim();
@@ -66,7 +65,7 @@ if (tag && process.env.GITHUB_REF_TYPE === "tag") {
   const expectedTag = channel === "beta"
     ? (platform === "windows" ? `beta-v${expectedVersion}` : `beta-mac-v${expectedVersion}`)
     : (platform === "windows" ? `v${expectedVersion}` : `mac-v${expectedVersion}`);
-  if (tag !== expectedTag) {
+  if (tag !== expectedTag && !(channel === "stable" && tag === "fork-v" + expectedVersion)) {
     fail(`tag ${tag} does not match ${platform} version; expected ${expectedTag}`);
   }
 }

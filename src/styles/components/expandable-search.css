@@ -104,3 +104,12 @@
     transition: none;
   }
 }
+
+.search-type-filters .category-tag {
+    width: auto;
+    flex-shrink: 0;
+    gap: 4px;
+    padding: 4px 8px;
+    font-size: var(--font-size-xs);
+    white-space: nowrap;
+}

@@ -1,4 +1,5 @@
 export interface ClipboardEntry {
+  _serverSearchMatched?: string;
   id: number;
   content_type: string;
   content: string;

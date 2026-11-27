@@ -1197,6 +1197,8 @@ fn start_services(app: &App, s: &StartupSettings, app_handle: AppHandle) {
     #[cfg(target_os = "macos")]
     crate::infrastructure::macos_api::paste_key_monitor::start_paste_key_monitor();
     crate::services::clipboard::start_clipboard_monitor(app_handle.clone());
+    crate::services::image_retention::start(app_handle.clone());
+    crate::services::idle_update::start(app_handle.clone());
     if s.sound_enabled {
         crate::services::ui_sound::preload_ui_sounds();
     }

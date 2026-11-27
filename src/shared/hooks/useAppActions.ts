@@ -58,15 +58,18 @@ export const useAppActions = ({
     [mqttEnabled]
   );
 
-  const clearHistory = useCallback(() => {
+  const clearHistory = useCallback((contentType?: string, tag?: string, label?: string) => {
+    const scoped = Boolean(contentType || tag);
     openConfirm({
-      title: t("clear_confirm_title"),
-      message: t("clear_confirm_message"),
+      title: scoped ? t("clear_filtered_history").replace("{name}", label ?? "") : t("clear_confirm_title"),
+      message: tag
+        ? t("clear_tag_confirm").replace("{name}", tag)
+        : contentType ? t("clear_type_confirm").replace("{name}", label ?? "") : t("clear_confirm_message"),
       danger: true,
       confirmLabel: t("clear_confirm_action"),
       onConfirm: async () => {
         try {
-          await invoke("clear_clipboard_history");
+          await invoke("clear_clipboard_history", { contentType, tag });
           fetchHistory(true);
         } catch (err) {
           console.error("清空失败", err);

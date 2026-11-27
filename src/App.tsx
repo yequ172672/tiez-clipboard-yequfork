@@ -396,7 +396,7 @@ const App = () => {
   const [fileTransferSourceView, setFileTransferSourceView] =
     useState<FileTransferSourceView>("clipboard");
 
-  const debouncedSearch = useDebounce(search, 200);
+  const debouncedSearch = useDebounce(search, 120);
   const deferredSearch = useDeferredValue(search);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const showTagFilterRef = useRef(showTagFilter);
@@ -562,19 +562,33 @@ const App = () => {
     [hotkey]
   );
 
-  // Compute all tags when tag manager / tag filter is open, or while editing an item's tags (quick-pick list)
-  const allTags = useMemo(() => {
-    if (!effectiveShowTagManager && !showTagFilter && editingTagsId === null) return [];
+  const [knownTags, setKnownTags] = useState<string[]>([]);
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void invoke<Record<string, number>>("get_all_tags_info").then((counts) => {
+        if (!cancelled) setKnownTags(Object.keys(counts).filter((tag) => counts[tag] > 0));
+      }).catch(console.error);
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [history]);
 
-    const set = new Set<string>();
-    for (const tag of BUILTIN_SENSITIVE_TAG_NAMES) {
-      set.add(tag);
+  const categoryTags = useMemo(() => {
+    const names = new Set(knownTags);
+    for (const item of history) {
+      for (const tag of item.tags ?? []) names.add(tag);
     }
-    history.forEach((item) => {
-      (item.tags || []).forEach((tag) => set.add(tag));
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [history, effectiveShowTagManager, showTagFilter, editingTagsId]);
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [history, knownTags]);
+
+  const allTags = useMemo(
+    () => [...new Set([...categoryTags, ...BUILTIN_SENSITIVE_TAG_NAMES])],
+    [categoryTags]
+  );
 
   useEffect(() => {
     const handleKeydown = (event: KeyboardEvent) => {
@@ -812,6 +826,34 @@ const App = () => {
     chatMode,
     effectiveShowEmojiPanel,
     focusSearchBox
+  ]);
+
+  useEffect(() => {
+    if (showSettings || effectiveShowTagManager || chatMode || effectiveShowEmojiPanel) return;
+    if (isRecording || isRecordingSequential || isRecordingPlain || isRecordingSearch) return;
+    const typeToSearch = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (!/^[a-z]$/i.test(event.key)) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable], [role=menu], [role=dialog]")) return;
+      if (document.querySelector(".modal-overlay, .history-item.editing-note, .history-item.editing-tags")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setShowSearchBox(true);
+      setSearchIsFocused(true);
+      setSearch((current) => current.startsWith("tag:") ? event.key : current + event.key);
+      if (searchInputRef.current) {
+        searchInputRef.current.focus();
+      } else {
+        requestAnimationFrame(() => searchInputRef.current?.focus());
+      }
+    };
+    window.addEventListener("keydown", typeToSearch, true);
+    return () => window.removeEventListener("keydown", typeToSearch, true);
+  }, [
+    showSettings, effectiveShowTagManager, chatMode, effectiveShowEmojiPanel,
+    isRecording, isRecordingSequential, isRecordingPlain, isRecordingSearch,
+    searchInputRef, setSearch, setSearchIsFocused, setShowSearchBox
   ]);
 
   useEffect(() => {
@@ -1353,6 +1395,7 @@ const App = () => {
         showTagFilter={showTagFilter}
         setShowTagFilter={setShowTagFilter}
         allTags={allTags}
+        categoryTags={categoryTags}
         tagColors={tagColors}
         searchIsFocused={searchIsFocused}
         setSearchIsFocused={setSearchIsFocused}

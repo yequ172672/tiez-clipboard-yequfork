@@ -4,7 +4,8 @@ use crate::domain::models::ClipboardEntry;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::repository::clipboard_repo::{ClipboardRepository, ClipboardSortMode};
 use crate::infrastructure::repository::tag_repo::TagRepository;
-use crate::services::clipboard::{entry_matches_search, truncate_html_for_preview};
+use crate::services::clipboard::truncate_html_for_preview;
+use crate::services::history_search::{body_score, metadata_score};
 use std::collections::HashSet;
 use tauri::{AppHandle, Emitter, State};
 
@@ -303,27 +304,47 @@ pub fn search_clipboard_history(
     limit: i32,
     tag_only: Option<bool>,
     note_only: Option<bool>,
+    content_type: Option<String>,
 ) -> AppResult<Vec<ClipboardEntry>> {
     let is_tag_only = tag_only.unwrap_or(false);
     let is_note_only = note_only.unwrap_or(false);
     let data_dir = app_data.0.lock().map(|d| d.clone()).unwrap_or_default();
-    let mut history = state
-        .repo
-        .search(&search_term, limit, is_tag_only, is_note_only)?;
+    let limit = limit.clamp(0, 500) as usize;
+    let term = search_term.trim().to_lowercase();
+    if limit == 0 || (term.is_empty() && !is_note_only) {
+        return Ok(Vec::new());
+    }
+    let content_type = content_type.as_deref();
+    let session_items = {
+        let entries = session.inner().0.lock().unwrap();
+        entries.iter().filter(|item| content_type.is_none_or(|kind| kind == item.content_type))
+            .cloned().collect::<Vec<_>>()
+    };
 
-    let session_items = session.inner().0.lock().unwrap();
-    for item in session_items.iter().rev() {
-        if entry_matches_search(item, &search_term, is_tag_only, is_note_only) {
-            if !history.iter().any(|h| h.id == item.id && item.id != 0) {
-                history.push(item.clone());
+    let ranked = |metadata: bool| -> AppResult<Vec<(i32, ClipboardEntry)>> {
+        let mut matches = state.repo.search_ranked(
+            &term, limit, content_type, is_tag_only, is_note_only, metadata,
+        )?;
+        let mut present: HashSet<i64> = matches.iter().map(|(_, item)| item.id).collect();
+        for item in &session_items {
+            let score = if metadata {
+                metadata_score(item, &term, is_tag_only, is_note_only)
+            } else {
+                body_score(item, &term)
+            };
+            if score > 0 && (item.id == 0 || present.insert(item.id)) {
+                matches.push((score, item.clone()));
             }
         }
+        matches.sort_unstable_by_key(|(score, item)| std::cmp::Reverse((*score, item.sort_at, item.id)));
+        matches.truncate(limit);
+        Ok(matches)
+    };
+    let mut matches = ranked(true)?;
+    if matches.is_empty() && !is_tag_only && !is_note_only {
+        matches = ranked(false)?;
     }
-
-    history.sort_by(|a, b| b.sort_at.cmp(&a.sort_at).then_with(|| b.id.cmp(&a.id)));
-    if history.len() > limit as usize {
-        history.truncate(limit as usize);
-    }
+    let mut history = matches.into_iter().map(|(_, item)| item).collect::<Vec<_>>();
 
     for item in &mut history {
         validate_and_repair_external_media(item, &data_dir);
@@ -394,15 +415,26 @@ pub fn clear_clipboard_history(
     state: State<'_, DbState>,
     session: State<'_, SessionHistory>,
     app_data: State<'_, AppDataDir>,
+    content_type: Option<String>,
+    tag: Option<String>,
 ) -> AppResult<()> {
+    let tag = tag.as_deref().map(str::trim).filter(|tag| !tag.is_empty());
+    {
+        let data_dir = app_data.0.lock().unwrap();
+        state.repo.clear_filtered(Some(&data_dir), content_type.as_deref(), tag, None)?;
+    }
     {
         let mut session_items = session.inner().0.lock().unwrap();
-        session_items.retain(|item| item.is_pinned || !item.tags.is_empty());
+        session_items.retain(|item| {
+            item.is_pinned
+                || content_type.as_ref().is_some_and(|kind| kind != &item.content_type)
+                || match tag {
+                    Some(tag) => !item.tags.iter().any(|name| name.eq_ignore_ascii_case(tag)),
+                    None => !item.tags.is_empty(),
+                }
+        });
     }
-    // Session-only images go as soon as their entry does (privacy).
     crate::services::clipboard::sweep_session_files(&app_handle);
-    let data_dir = app_data.0.lock().unwrap();
-    state.repo.clear(Some(&data_dir)).map_err(AppError::from)?;
     let _ = app_handle.emit("clipboard-changed", ());
     crate::services::cloud_sync::request_cloud_sync(app_handle);
     Ok(())

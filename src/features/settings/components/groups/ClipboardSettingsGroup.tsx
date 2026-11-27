@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ImageRetentionSettings } from "../ForkSettings";
 import { normalizeClickPasteMode, type ClickPasteMode } from "../../../../shared/lib/clickPaste";
 import type { ComponentType, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -298,6 +299,7 @@ const ClipboardSettingsGroup = (props: ClipboardSettingsGroupProps) => {
                             )}
                         </>
                     )}
+                    <ImageRetentionSettings t={props.t} />
                     <div className="setting-item">
                         <props.LabelWithHint
                             label={props.t('merge_duplicates')}

@@ -14,7 +14,7 @@
 
   | STARS | VERSION | LICENSE | PLATFORM |
   | :--- | :--- | :--- | :--- |
-  | [![Stars](https://img.shields.io/github/stars/jimuzhe/tiez-clipboard?label=STARS&style=for-the-badge&color=4CAF50)](https://github.com/jimuzhe/tiez-clipboard/stargazers) | [![Version](https://img.shields.io/github/v/release/jimuzhe/tiez-clipboard?label=VERSION&style=for-the-badge&color=2196F3)](https://github.com/jimuzhe/tiez-clipboard/releases) | [![License](https://img.shields.io/badge/LICENSE-GPL--3.0-FF9800?style=for-the-badge)](https://www.gnu.org/licenses/gpl-3.0) | [![Platform](https://img.shields.io/badge/PLATFORM-macOS-f44336?style=for-the-badge)](https://github.com/jimuzhe/tiez-clipboard/releases) |
+  | [![Stars](https://img.shields.io/github/stars/jimuzhe/tiez-clipboard?label=STARS&style=for-the-badge&color=4CAF50)](https://github.com/jimuzhe/tiez-clipboard/stargazers) | [![Version](https://img.shields.io/github/v/release/yequ172672/tiez-clipboard-yequfork?label=VERSION&style=for-the-badge&color=2196F3)](https://github.com/yequ172672/tiez-clipboard-yequfork/releases) | [![License](https://img.shields.io/badge/LICENSE-GPL--3.0-FF9800?style=for-the-badge)](https://www.gnu.org/licenses/gpl-3.0) | [![Platform](https://img.shields.io/badge/PLATFORM-macOS-f44336?style=for-the-badge)](https://github.com/yequ172672/tiez-clipboard-yequfork/releases) |
 
   [English](./README.md) | [简体中文](./README.zh-CN.md)
 </div>
@@ -81,9 +81,11 @@
 | :--- | :--- | :--- |
 | **macOS** | macOS 10.15+ <br>(Apple Silicon / Intel) | `.dmg` / `.app` |
 
-[**下载 TieZ →**](https://tiez.name666.top/zh/)
+[**下载分叉版 →**](https://github.com/yequ172672/tiez-clipboard-yequfork/releases)
 
-测试版在 [Releases](https://github.com/jimuzhe/tiez-clipboard/releases) 页面。
+分叉维护者 [yequ172672](https://github.com/yequ172672)，原作者 [jimuzhe](https://github.com/jimuzhe/tiez-clipboard)。[反馈问题](https://github.com/yequ172672/tiez-clipboard-yequfork/issues)。
+
+测试版在 [Releases](https://github.com/yequ172672/tiez-clipboard-yequfork/releases) 页面。
 
 ---
 

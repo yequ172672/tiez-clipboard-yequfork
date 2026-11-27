@@ -1120,3 +1120,14 @@ body:has(.modal-overlay) #root {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+.edit-clipboard-dialog {
+    width: min(36rem, calc(100vw - 2rem));
+}
+
+.edit-clipboard-text {
+    box-sizing: border-box;
+    width: 100%;
+    margin: 10px 0;
+    resize: vertical;
+}

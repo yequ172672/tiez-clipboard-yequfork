@@ -82,7 +82,8 @@ export const useHistoryFetch = ({
               searchTerm: parsed.term,
               limit: 200,
               tagOnly: parsed.tagOnly,
-              noteOnly: parsed.noteOnly
+              noteOnly: parsed.noteOnly,
+              contentType: typeFilter || undefined
             });
             data = rawResults.map(item => ({ ...item, _serverSearchMatched: parsed.raw }));
           } catch (e) {

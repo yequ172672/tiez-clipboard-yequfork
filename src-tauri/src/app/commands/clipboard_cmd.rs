@@ -231,13 +231,16 @@ pub async fn update_item_content(
         if let Some(item) = session_items.iter_mut().find(|i| i.id == id) {
             item.content = new_content.clone();
             item.preview = preview.clone();
+            if item.content_type == "rich_text" {
+                item.content_type = "text".to_string();
+            }
+            item.html_content = None;
         }
     }
 
-    state
-        .repo
-        .update_entry_content(id, &new_content, &preview)
-        .map_err(AppError::from)?;
+    if id > 0 {
+        state.repo.update_entry_content(id, &new_content, &preview)?;
+    }
     let _ = app_handle.emit("clipboard-changed", ());
     crate::services::cloud_sync::request_cloud_sync(app_handle);
     Ok(())
