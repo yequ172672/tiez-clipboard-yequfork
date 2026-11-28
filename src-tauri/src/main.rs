@@ -172,6 +172,10 @@ fn main() -> AppResult<()> {
             app::window_manager::set_search_top_hit,
             app::hooks::set_recording_mode,
             services::content_handler::open_content,
+            #[cfg(target_os = "windows")]
+            app::commands::shell_cmd::detect_clipboard_shell,
+            #[cfg(target_os = "windows")]
+            app::commands::shell_cmd::run_clipboard_command,
             services::clipboard_ops::copy_to_clipboard,
             app::commands::drag_cmd::start_native_drag,
             services::clipboard_ops::copy_private_text,

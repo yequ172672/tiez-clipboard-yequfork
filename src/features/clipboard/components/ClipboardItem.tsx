@@ -38,7 +38,8 @@ import {
     ImageOff,
     FileQuestion,
     GripVertical,
-    PictureInPicture2
+    PictureInPicture2,
+    Terminal
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { isItemInteractionActive } from "../lib/itemInteraction";
@@ -84,6 +85,7 @@ import {
 } from "../lib/compactPreviewControls";
 import { openPinStickerWindow } from "../lib/pinStickerControls";
 import { activateForInput } from "../../../shared/lib/focus";
+import { failureText } from "../../../shared/lib/errorMessage";
 import { getNotePlaceholder, isMacPlatform, isWindowsPlatform } from "../../../shared/lib/platform";
 import { setupDragDataTransfer, createDragGhostBadge, hiddenDragLabel, shouldHideAfterExternalDrop, isShortenedForList, nativeDragPayload } from "../lib/dragDrop";
 
@@ -839,6 +841,9 @@ const getFallbackFileIcon = (filePath: string) => {
     }
 };
 
+const shellLabels = { cmd: "CMD", powershell: "Windows PowerShell", bash: "Git Bash" } as const;
+type ClipboardShell = keyof typeof shellLabels;
+
 const ClipboardItem = ({
     item,
     windowPinned,
@@ -1090,10 +1095,34 @@ const ClipboardItem = ({
     }, [isEditingTags, onTagEditCancel]);
 
     const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+    const [detectedShell, setDetectedShell] = useState<ClipboardShell | null>(null);
     const [editDraft, setEditDraft] = useState<string | null>(null);
     const [editPending, setEditPending] = useState(false);
     const [editError, setEditError] = useState(false);
     const canEditContent = !isSensitiveHidden && ["text", "code", "url", "rich_text"].includes(item.content_type);
+    const canDetectShell = isWindowsPlatform() && !isSensitiveHidden && ["text", "code", "rich_text"].includes(item.content_type);
+
+    useEffect(() => {
+        setDetectedShell(null);
+        if (!isMoreMenuOpen || !canDetectShell) return;
+        let active = true;
+        invoke<ClipboardShell | null>("detect_clipboard_shell", { id: item.id })
+            .then((shell) => { if (active) setDetectedShell(shell); })
+            .catch(() => {});
+        return () => { active = false; };
+    }, [isMoreMenuOpen, canDetectShell, item.id, item.content]);
+
+    const runClipboardCommand = async (shell: ClipboardShell) => {
+        setIsMoreMenuOpen(false);
+        try {
+            await invoke("run_clipboard_command", { id: item.id, shell, language });
+        } catch (err) {
+            const message = String(err);
+            const knownError = ["clipboard_command_bash_missing", "clipboard_command_changed"]
+                .find((key) => message.endsWith(key));
+            await emit("toast", knownError ? t(knownError) : failureText(t("clipboard_command_failed"), err));
+        }
+    };
 
     const openContentEditor = async () => {
         setIsMoreMenuOpen(false);
@@ -2870,6 +2899,18 @@ const ClipboardItem = ({
                         <ExternalLink size={13} />
                         <span>{t('open')}</span>
                     </button>
+
+                    {canDetectShell && detectedShell && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="compact-action-menu-item"
+                            onClick={() => void runClipboardCommand(detectedShell)}
+                        >
+                            <Terminal size={13} />
+                            <span>{t('clipboard_command_run').replace('{shell}', shellLabels[detectedShell])}</span>
+                        </button>
+                    )}
 
                     {item.content_type === 'image' && !isSensitiveHidden && (
                         <button

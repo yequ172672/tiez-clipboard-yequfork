@@ -8,6 +8,8 @@ pub mod file_cmd;
 pub mod history_cmd;
 pub mod hotkey_cmd;
 pub mod settings_cmd;
+#[cfg(target_os = "windows")]
+pub mod shell_cmd;
 pub mod system_cmd;
 pub mod tag_color_cmd;
 pub mod theme_cmd;
